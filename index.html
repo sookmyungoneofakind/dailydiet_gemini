@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>하루 식단 영양 분석기</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- jsPDF and html2canvas CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        /* 커스텀 폰트 및 스타일 */
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+        }
+        /* 로딩 스피너 스타일 */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 4px solid #3498db;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* PDF 생성 시 버튼 숨김 처리 */
+        .pdf-generating .no-pdf {
+            display: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-gray-800">
+
+    <div class="container mx-auto max-w-4xl p-4 sm:p-8">
+        
+        <header class="text-center mb-8">
+            <h1 class="text-3xl sm:text-4xl font-bold text-sky-600 mb-2">하루 식단 영양 분석기 🥗</h1>
+            <p class="text-gray-500">오늘 먹은 음식을 추가하고 영양 성분을 분석해보세요!</p>
+        </header>
+
+        <!-- 음식 입력 섹션 -->
+        <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+            <h2 class="text-xl font-semibold mb-4">1. 음식 입력하기</h2>
+            <div class="flex flex-col sm:flex-row gap-3">
+                <input type="text" id="food-input" placeholder="예: 바나나, 닭가슴살, 쌀밥" class="flex-grow p-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-sky-500 transition">
+                <button id="add-food-btn" class="no-pdf bg-sky-500 text-white font-bold py-3 px-6 rounded-lg hover:bg-sky-600 transition-all duration-300 border-b-4 border-sky-700 hover:border-sky-800 active:border-b-0 active:translate-y-1">
+                    추가
+                </button>
+            </div>
+            <div id="status-message" class="mt-3 text-sm text-gray-600 h-5"></div>
+        </div>
+
+        <!-- PDF로 저장될 전체 영역 -->
+        <div id="pdf-content">
+            <!-- 추가된 음식 목록 -->
+            <div id="food-list-container" class="bg-white p-6 rounded-xl shadow-md mb-8">
+                <h2 class="text-xl font-semibold mb-4">오늘 먹은 음식 목록</h2>
+                <div id="food-list" class="space-y-3">
+                    <p class="text-gray-400">아직 추가된 음식이 없어요.</p>
+                </div>
+            </div>
+
+            <!-- 분석 결과 섹션 (초기에는 숨김) -->
+            <div id="results-section" class="hidden">
+                <!-- 영양소 합계 -->
+                <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+                    <h2 class="text-xl font-semibold mb-4">2. 영양 성분 분석 결과</h2>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 text-center">
+                        <!-- 칼로리 카드 -->
+                        <div class="bg-slate-100 p-4 rounded-lg">
+                            <h3 class="font-semibold text-sm">총 칼로리</h3>
+                            <p class="text-2xl font-bold text-sky-600 my-1"><span id="total-calories">0</span> kcal</p>
+                            <span id="calories-status" class="text-xs font-medium px-2 py-1 rounded-full"></span>
+                        </div>
+                        <!-- 단백질 카드 -->
+                        <div class="bg-slate-100 p-4 rounded-lg">
+                            <h3 class="font-semibold text-sm">총 단백질</h3>
+                            <p class="text-2xl font-bold text-sky-600 my-1"><span id="total-protein">0</span> g</p>
+                            <span id="protein-status" class="text-xs font-medium px-2 py-1 rounded-full"></span>
+                        </div>
+                        <!-- 지방 카드 -->
+                        <div class="bg-slate-100 p-4 rounded-lg">
+                            <h3 class="font-semibold text-sm">총 지방</h3>
+                            <p class="text-2xl font-bold text-sky-600 my-1"><span id="total-fat">0</span> g</p>
+                            <span id="fat-status" class="text-xs font-medium px-2 py-1 rounded-full"></span>
+                        </div>
+                        <!-- 당류 카드 -->
+                        <div class="bg-slate-100 p-4 rounded-lg">
+                            <h3 class="font-semibold text-sm">총 당류</h3>
+                            <p class="text-2xl font-bold text-sky-600 my-1"><span id="total-sugars">0</span> g</p>
+                            <span id="sugars-status" class="text-xs font-medium px-2 py-1 rounded-full"></span>
+                        </div>
+                        <!-- 나트륨 카드 -->
+                        <div class="bg-slate-100 p-4 rounded-lg">
+                            <h3 class="font-semibold text-sm">총 나트륨</h3>
+                            <p class="text-2xl font-bold text-sky-600 my-1"><span id="total-sodium">0</span> mg</p>
+                            <span id="sodium-status" class="text-xs font-medium px-2 py-1 rounded-full"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 시각화 차트 -->
+                <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+                    <h2 class="text-xl font-semibold mb-4">3. 권장량 대비 섭취 비율 (%)</h2>
+                    <div>
+                        <canvas id="nutrition-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+             <!-- 영어 글쓰기 영역 -->
+            <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+                <h2 class="text-xl font-semibold mb-4">4. 오늘의 식단 일기 (영어)</h2>
+                <textarea id="diet-journal" rows="8" class="w-full p-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-sky-500 transition" 
+                placeholder="Answer the questions below in English.
+- What did you eat today?
+- Which nutrients are too high or too low?
+- How can you improve your diet tomorrow?"></textarea>
+            </div>
+        </div>
+
+        <!-- PDF 저장 버튼 -->
+        <div class="text-center mt-8">
+            <button id="save-pdf-btn" class="no-pdf bg-emerald-500 text-white font-bold py-4 px-8 rounded-lg hover:bg-emerald-600 transition-all duration-300 border-b-4 border-emerald-700 hover:border-emerald-800 active:border-b-0 active:translate-y-1 text-lg">
+                분석 리포트 PDF로 저장하기
+            </button>
+            <p id="pdf-status" class="text-sm text-gray-500 mt-2 h-5"></p>
+        </div>
+
+        <footer class="text-center mt-12 text-xs text-gray-400">
+            <p>Powered by Open Food Facts API. For educational purposes only.</p>
+        </footer>
+
+    </div>
+
+    <script>
+        // --- DOM 요소 가져오기 ---
+        const foodInput = document.getElementById('food-input');
+        const addFoodBtn = document.getElementById('add-food-btn');
+        const foodList = document.getElementById('food-list');
+        const statusMessage = document.getElementById('status-message');
+        const resultsSection = document.getElementById('results-section');
+        const dietJournal = document.getElementById('diet-journal');
+        const savePdfBtn = document.getElementById('save-pdf-btn');
+        const pdfStatus = document.getElementById('pdf-status');
+
+        // --- 영양소 표시 요소 ---
+        const totalElements = {
+            calories: document.getElementById('total-calories'),
+            protein: document.getElementById('total-protein'),
+            fat: document.getElementById('total-fat'),
+            sugars: document.getElementById('total-sugars'),
+            sodium: document.getElementById('total-sodium'),
+        };
+
+        const statusElements = {
+            calories: document.getElementById('calories-status'),
+            protein: document.getElementById('protein-status'),
+            fat: document.getElementById('fat-status'),
+            sugars: document.getElementById('sugars-status'),
+            sodium: document.getElementById('sodium-status'),
+        };
+        
+        // --- 앱 상태 관리 ---
+        let addedFoods = []; // 추가된 음식들의 영양 정보 저장 배열
+        let nutritionChart = null; // Chart.js 인스턴스
+
+        // --- 기준값: 일일 권장 섭취량 (RDA) ---
+        // WHO 및 일반적인 가이드라인 기반
+        const RDA = {
+            calories: 2000, // kcal
+            protein: 50,    // g
+            fat: 70,        // g
+            sugars: 25,     // g (WHO 권장량)
+            sodium: 2000,   // mg
+        };
+
+        // --- 이벤트 리스너 등록 ---
+        addFoodBtn.addEventListener('click', handleAddFood);
+        foodInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                handleAddFood();
+            }
+        });
+        savePdfBtn.addEventListener('click', generatePdf);
+
+        // --- 함수 정의 ---
+
+        /**
+         * '추가' 버튼 클릭 시 음식 검색 및 추가 프로세스 처리
+         */
+        async function handleAddFood() {
+            const foodName = foodInput.value.trim();
+            if (!foodName) {
+                showStatusMessage('음식 이름을 입력해주세요.', 'text-red-500');
+                return;
+            }
+
+            showStatusMessage('<div class="loader inline-block"></div> ' + `${foodName} 검색 중...`, 'text-sky-600');
+
+            try {
+                // Open Food Facts API를 통해 음식 정보 검색
+                const foodData = await searchFoodAPI(foodName);
+                
+                if (foodData) {
+                    addedFoods.push(foodData);
+                    updateUI(); // 전체 UI 업데이트
+                    foodInput.value = '';
+                    showStatusMessage(`${foodData.name} (이)가 추가되었습니다.`, 'text-green-600');
+                } else {
+                    showStatusMessage(`'${foodName}'에 대한 정보를 찾을 수 없습니다. 다른 이름으로 시도해보세요.`, 'text-red-500');
+                }
+            } catch (error) {
+                console.error('API 요청 중 오류 발생:', error);
+                showStatusMessage('데이터를 가져오는 데 실패했습니다. 잠시 후 다시 시도해주세요.', 'text-red-500');
+            }
+        }
+        
+        /**
+         * Open Food Facts API를 호출하여 음식 정보 검색
+         * @param {string} foodName - 검색할 음식 이름
+         * @returns {object|null} - 검색된 음식의 영양 정보 객체 또는 null
+         */
+        async function searchFoodAPI(foodName) {
+            // API 엔드포인트. 한글 검색을 위해 `search_terms`에 인코딩된 음식 이름 전달
+            // 필요한 필드만 요청하여 응답 속도 개선
+            const fields = "product_name,nutriments";
+            const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(foodName)}&search_simple=1&action=process&json=1&fields=${fields}`;
+
+            const response = await fetch(url);
+            const data = await response.json();
+
+            // 검색 결과가 있고, 제품 목록이 비어있지 않은 경우
+            if (data.products && data.products.length > 0) {
+                const product = data.products[0]; // 가장 관련성 높은 첫 번째 결과 사용
+                const nutriments = product.nutriments;
+                
+                // API 응답의 나트륨은 g 단위이므로 mg로 변환 (1g = 1000mg)
+                const sodiumMg = (nutriments.sodium_100g || 0) * 1000;
+
+                return {
+                    name: product.product_name || foodName,
+                    // 영양 정보는 100g 기준. 값이 없으면 0으로 처리
+                    nutrients: {
+                        calories: nutriments['energy-kcal_100g'] || 0,
+                        protein: nutriments.proteins_100g || 0,
+                        fat: nutriments.fat_100g || 0,
+                        sugars: nutriments.sugars_100g || 0,
+                        sodium: sodiumMg,
+                    },
+                };
+            }
+            return null; // 검색 결과가 없는 경우
+        }
+
+        /**
+         * 추가된 음식 목록, 총합, 차트를 포함한 전체 UI를 업데이트
+         */
+        function updateUI() {
+            displayAddedFoods();
+            const totals = calculateTotals();
+            displayTotals(totals);
+            updateChart(totals);
+            
+            // 음식이 하나라도 추가되면 결과 섹션을 보여줌
+            if(addedFoods.length > 0) {
+                resultsSection.classList.remove('hidden');
+            }
+        }
+
+        /**
+         * 화면에 추가된 음식 목록을 표시
+         */
+        function displayAddedFoods() {
+            if (addedFoods.length === 0) {
+                foodList.innerHTML = '<p class="text-gray-400">아직 추가된 음식이 없어요.</p>';
+                return;
+            }
+
+            foodList.innerHTML = ''; // 기존 목록 초기화
+            addedFoods.forEach((food, index) => {
+                const foodEl = document.createElement('div');
+                foodEl.className = 'flex justify-between items-center bg-slate-50 p-3 rounded-lg';
+                foodEl.innerHTML = `
+                    <div>
+                        <span class="font-medium">${food.name}</span>
+                        <span class="text-xs text-gray-500 ml-2">(100g 기준)</span>
+                    </div>
+                    <button class="no-pdf text-red-500 hover:text-red-700 text-sm font-bold" data-index="${index}">삭제</button>
+                `;
+                foodList.appendChild(foodEl);
+            });
+            
+            // '삭제' 버튼에 이벤트 리스너 추가
+            foodList.querySelectorAll('button').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    const indexToRemove = parseInt(e.target.dataset.index, 10);
+                    addedFoods.splice(indexToRemove, 1); // 배열에서 해당 음식 제거
+                    
+                    // 음식이 모두 삭제되면 결과 섹션 숨김
+                    if(addedFoods.length === 0) {
+                        resultsSection.classList.add('hidden');
+                        if(nutritionChart) {
+                            nutritionChart.destroy();
+                            nutritionChart = null;
+                        }
+                    }
+                    updateUI(); // UI 다시 그리기
+                });
+            });
+        }
+        
+        /**
+         * 추가된 모든 음식의 영양소 총합을 계산
+         * @returns {object} - 영양소별 총합 객체
+         */
+        function calculateTotals() {
+            const totals = { calories: 0, protein: 0, fat: 0, sugars: 0, sodium: 0 };
+            addedFoods.forEach(food => {
+                for (const key in totals) {
+                    totals[key] += food.nutrients[key];
+                }
+            });
+            return totals;
+        }
+
+        /**
+         * 계산된 영양소 총합을 화면에 표시하고 상태(적정/초과/부족) 업데이트
+         * @param {object} totals - 영양소별 총합 객체
+         */
+        function displayTotals(totals) {
+            for (const key in totals) {
+                totalElements[key].textContent = totals[key].toFixed(1);
+                const status = getNutrientStatus(totals[key], RDA[key]);
+                
+                statusElements[key].textContent = status.text;
+                // 이전 색상 클래스 제거 후 새 클래스 추가
+                statusElements[key].className = 'text-xs font-medium px-2 py-1 rounded-full';
+                statusElements[key].classList.add(status.bgColor, status.textColor);
+            }
+        }
+        
+        /**
+         * 현재 섭취량과 권장량을 비교하여 상태(색상, 텍스트) 반환
+         * @param {number} value - 현재 섭취량
+         * @param {number} standard - 권장 섭취량
+         * @returns {object} - 상태 정보 객체
+         */
+        function getNutrientStatus(value, standard) {
+            const percentage = (value / standard) * 100;
+            if (percentage > 120) {
+                return { text: '초과', bgColor: 'bg-red-200', textColor: 'text-red-800' };
+            } else if (percentage < 80) {
+                return { text: '부족', bgColor: 'bg-orange-200', textColor: 'text-orange-800' };
+            } else {
+                return { text: '적정', bgColor: 'bg-green-200', textColor: 'text-green-800' };
+            }
+        }
+
+        /**
+         * 영양소 섭취 비율을 막대 그래프로 업데이트
+         * @param {object} totals - 영양소별 총합 객체
+         */
+        function updateChart(totals) {
+            const ctx = document.getElementById('nutrition-chart').getContext('2d');
+            
+            const percentages = Object.keys(RDA).map(key => {
+                // 권장량이 0인 경우를 대비하여 0으로 처리
+                return RDA[key] > 0 ? (totals[key] / RDA[key]) * 100 : 0;
+            });
+
+            const backgroundColors = percentages.map(p => {
+                if (p > 120) return 'rgba(239, 68, 68, 0.7)'; // 빨강 (초과)
+                if (p < 80) return 'rgba(249, 115, 22, 0.7)'; // 주황 (부족)
+                return 'rgba(34, 197, 94, 0.7)'; // 초록 (적정)
+            });
+
+            const chartData = {
+                labels: ['칼로리', '단백질', '지방', '당류', '나트륨'],
+                datasets: [{
+                    label: '권장량 대비 섭취 비율 (%)',
+                    data: percentages.map(p => p.toFixed(1)),
+                    backgroundColor: backgroundColors,
+                    borderColor: backgroundColors.map(c => c.replace('0.7', '1')),
+                    borderWidth: 1
+                }]
+            };
+
+            // 기존 차트가 있으면 파괴하고 새로 그림
+            if (nutritionChart) {
+                nutritionChart.destroy();
+            }
+
+            nutritionChart = new Chart(ctx, {
+                type: 'bar',
+                data: chartData,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    indexAxis: 'y', // 가로 막대 그래프
+                    plugins: {
+                        legend: {
+                            display: false, // 범례 숨김
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `${context.label}: ${context.raw}%`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: '권장량 대비 비율 (%)'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        /**
+         * 사용자에게 상태 메시지를 보여줌
+         * @param {string} message - 표시할 메시지 (HTML 포함 가능)
+         * @param {string} colorClass - 적용할 Tailwind CSS 색상 클래스
+         */
+        function showStatusMessage(message, colorClass) {
+            statusMessage.innerHTML = message;
+            statusMessage.className = `mt-3 text-sm h-5 ${colorClass}`;
+            
+            // 3초 후에 메시지 자동 삭제
+            setTimeout(() => {
+                if(statusMessage.innerHTML === message) {
+                   statusMessage.innerHTML = '';
+                }
+            }, 3000);
+        }
+
+        /**
+         * 현재 화면의 분석 결과를 PDF 파일로 생성하여 다운로드
+         */
+        async function generatePdf() {
+            pdfStatus.textContent = 'PDF 생성 중... 잠시만 기다려주세요.';
+            
+            // PDF 생성 중에는 버튼 등이 보이지 않도록 클래스 추가
+            document.body.classList.add('pdf-generating');
+
+            const { jsPDF } = window.jspdf;
+            const content = document.getElementById('pdf-content');
+
+            try {
+                // html2canvas를 사용하여 지정된 DOM 요소를 캔버스로 변환
+                const canvas = await html2canvas(content, {
+                    scale: 2, // 해상도를 높여서 품질 개선
+                    useCORS: true // 외부 이미지가 있을 경우 필요
+                });
+
+                const imgData = canvas.toDataURL('image/png');
+                
+                // jsPDF 인스턴스 생성 (A4 사이즈)
+                const doc = new jsPDF('p', 'mm', 'a4');
+                const pageWidth = doc.internal.pageSize.getWidth();
+                const pageHeight = doc.internal.pageSize.getHeight();
+                
+                const canvasWidth = canvas.width;
+                const canvasHeight = canvas.height;
+                const ratio = canvasHeight / canvasWidth;
+
+                let imgWidth = pageWidth - 20; // 좌우 여백 10mm씩
+                let imgHeight = imgWidth * ratio;
+
+                // 이미지가 페이지 높이를 초과할 경우, 높이에 맞춰 너비 조절
+                if (imgHeight > pageHeight - 20) {
+                    imgHeight = pageHeight - 20; // 상하 여백 10mm씩
+                    imgWidth = imgHeight / ratio;
+                }
+                
+                const x = (pageWidth - imgWidth) / 2; // 중앙 정렬
+                
+                // 캔버스 이미지를 PDF에 추가
+                doc.addImage(imgData, 'PNG', x, 10, imgWidth, imgHeight);
+                
+                // 파일 저장
+                doc.save('My_Daily_Diet_Report.pdf');
+
+                pdfStatus.textContent = 'PDF 생성이 완료되었습니다!';
+            } catch (error) {
+                console.error("PDF 생성 오류:", error);
+                pdfStatus.textContent = 'PDF 생성에 실패했습니다.';
+            } finally {
+                // 3초 후 상태 메시지 초기화 및 클래스 제거
+                setTimeout(() => {
+                    pdfStatus.textContent = '';
+                    document.body.classList.remove('pdf-generating');
+                }, 3000);
+            }
+        }
+
+    </script>
+</body>
+</html>
